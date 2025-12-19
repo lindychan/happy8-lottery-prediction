@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, watchEffect } from 'vue'
+import { ref, onMounted, watchEffect, computed } from 'vue'
 
 const pageSize = ref('70')
 const b = ref('10 71')
@@ -7,7 +7,7 @@ const counts = ref('10')
 const topN = ref('20')
 const comboSize = ref('2')  // 多号码组合大小，2-10
 const sortBy = ref('recent_probability')  // 排序方式
-const actualNumbers = ref('')  // 实际中奖号码，用户输入
+const globalActualNumbers = ref('')  // 全局实际中奖号码，用于批量操作
 const output = ref('')
 const recommendedNumbers = ref([])
 const comboStats = ref(null)  // 多号码组合统计结果
@@ -17,10 +17,25 @@ const storedBets = ref([])  // 存储的投注记录
 const loading = ref(false)
 const today = ref('')
 
+// 分页相关状态
+const currentPage = ref(1)  // 当前页码
+const betsPageSize = ref(10)  // 每页显示的投注记录数量
+const totalPages = ref(1)  // 总页数
+
 // 用户提供的两注选十号码
 const userBets = {
   A: [13, 31, 32, 33, 36, 49, 66, 76, 77, 78],
   B: [3, 17, 28, 39, 45, 56, 61, 67, 73, 78]
+}
+
+// 阶乘函数，用于计算组合数
+function factorial(n) {
+  if (n === 0 || n === 1) return 1;
+  let result = 1;
+  for (let i = 2; i <= n; i++) {
+    result *= i;
+  }
+  return result;
 }
 
 // 各种玩法奖金规则
@@ -146,11 +161,32 @@ const calculateReward = (numberCount, hitCount) => {
   return rules.default || 0
 }
 
+// 计算当前页的投注记录
+const currentBets = computed(() => {
+  // 更新总页数
+  totalPages.value = Math.ceil(storedBets.value.length / betsPageSize.value) || 1
+  
+  // 确保当前页码不超出范围
+  if (currentPage.value > totalPages.value) {
+    currentPage.value = totalPages.value
+  }
+  if (currentPage.value < 1) {
+    currentPage.value = 1
+  }
+  
+  // 计算当前页的起始索引和结束索引
+  const startIndex = (currentPage.value - 1) * betsPageSize.value
+  const endIndex = startIndex + betsPageSize.value
+  
+  // 返回当前页的投注记录
+  return storedBets.value.slice(startIndex, endIndex)
+})
+
 // 计算命中结果
 const calculateHits = () => {
-  if (!actualNumbers.value) return null
+  if (!globalActualNumbers.value) return null
   
-  const winningNums = actualNumbers.value.split(' ').filter(n => n).map(Number)
+  const winningNums = globalActualNumbers.value.split(' ').filter(n => n).map(Number)
   
   // 计算A注命中 - 选十玩法
   const hitsA = userBets.A.map(num => ({
@@ -189,8 +225,10 @@ watchEffect(() => {
 })
 
 // 初始化函数
-onMounted(() => {
+onMounted(async () => {
   const date = new Date()
+  
+  // 格式化日期为包含星期几的格式，用于显示
   today.value = date.toLocaleDateString('zh-CN', {
     year: 'numeric',
     month: '2-digit',
@@ -206,63 +244,52 @@ onMounted(() => {
     // 按时间戳降序排序，最近的记录显示在最前面
     storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
     
-    // 重新计算所有已开奖投注的奖金，确保算法正确应用
-    recalculateAllBets()
+    // 自动检查所有投注的结果
+    await checkAllBetResults()
   }
   
   // 自动尝试获取最新中奖号码
   fetchLatestWinningNumbers()
 })
 
-// 重新计算所有投注的奖金
-function recalculateAllBets() {
-  let updated = false
-  storedBets.value = storedBets.value.map(bet => {
-    // 处理所有已开奖的投注
-    if (bet.status !== 'pending') {
-      let hitCount = 0
-      let actualNumbers = []
-      
-      // 检查actualNumbers的格式，如果是字符串则转换为数组
-      if (bet.actualNumbers) {
-        if (typeof bet.actualNumbers === 'string') {
-          actualNumbers = bet.actualNumbers.split(' ').filter(n => n).map(Number)
-        } else if (Array.isArray(bet.actualNumbers)) {
-          actualNumbers = bet.actualNumbers
-        }
-      }
-      
-      // 计算命中数量
-      if (actualNumbers.length > 0) {
-        hitCount = bet.numbers.filter(num => actualNumbers.includes(num)).length
-      } else {
-        // 如果没有实际号码，但状态是win，假设命中所有号码
-        hitCount = bet.status === 'win' ? bet.numbers.length : 0
-      }
-      
-      // 计算奖金
-      const prize = calculateReward(bet.numbers.length, hitCount)
-      const newPrize = typeof prize === 'number' ? prize : 0
-      
-      // 更新投注信息
-      if (bet.prize !== newPrize || bet.hitCount !== hitCount || !bet.playType) {
-        updated = true
-        return {
-          ...bet,
-          prize: newPrize,
-          profit: newPrize - bet.investment,
-          hitCount,
-          playType: getPlayTypeName(bet.numbers.length),
-          actualNumbers: actualNumbers // 确保actualNumbers是数组格式
-        }
-      }
+
+
+// 解析日期格式，提取YYYY-MM-DD格式
+function parseDate(dateStr) {
+  // 如果日期格式是YYYY年MM月DD日星期X，提取出YYYY-MM-DD
+  if (dateStr.includes('年') && dateStr.includes('月') && dateStr.includes('日')) {
+    const match = dateStr.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
+    if (match) {
+      const year = match[1]
+      const month = String(match[2]).padStart(2, '0')
+      const day = String(match[3]).padStart(2, '0')
+      return `${year}-${month}-${day}`
     }
-    return bet
-  })
-  
-  // 如果有更新，保存到localStorage
-  if (updated) {
-    localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  }
+  // 如果日期格式已经是YYYY-MM-DD，直接返回
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return dateStr
+  }
+  // 否则返回null
+  return null
+}
+
+// 获取指定日期的中奖号码
+async function fetchWinningNumbersByDate(dateStr) {
+  try {
+    // 解析日期格式，提取YYYY-MM-DD格式
+    const date = parseDate(dateStr)
+    if (!date) {
+      console.error(`日期格式错误：${dateStr}`)
+      return null
+    }
+    
+    const response = await fetch(`http://localhost:5000/api/winning_numbers_by_date?date=${date}`)
+    const data = await response.json()
+    return data.success ? data.winning_numbers : null
+  } catch (error) {
+    console.error(`获取${dateStr}的中奖号码失败：${error.message}`)
+    return null
   }
 }
 
@@ -272,13 +299,57 @@ async function fetchLatestWinningNumbers() {
     const response = await fetch('http://localhost:5000/api/latest_winning_numbers')
     const data = await response.json()
     if (data.success) {
-      actualNumbers.value = data.winning_numbers
+      globalActualNumbers.value = data.winning_numbers
       output.value += `已自动获取最新一期 ${data.issue}（${data.open_time}）的中奖号码：${data.winning_numbers}\n`
     } else {
       output.value += `获取最新中奖号码失败：${data.message}\n`
     }
   } catch (error) {
     output.value += `错误：${error.message}\n`
+  }
+}
+
+// 根据日期自动检查投注是否中奖
+async function checkBetResult(bet) {
+  // 如果已经开奖，跳过
+  if (bet.status !== 'pending') return
+  
+  // 调试信息
+  console.log(`检查投注：${bet.id}，日期：${bet.date}`)
+  
+  // 获取投注日期的中奖号码
+  const winningNumbersStr = await fetchWinningNumbersByDate(bet.date)
+  if (!winningNumbersStr) {
+    console.log(`未找到${bet.date}的中奖号码`)
+    return
+  }
+  
+  console.log(`找到${bet.date}的中奖号码：${winningNumbersStr}`)
+  
+  // 解析中奖号码
+  const winningNumbers = winningNumbersStr.split(' ').filter(n => n).map(Number)
+  
+  // 计算命中数量
+  const hitCount = bet.numbers.filter(num => winningNumbers.includes(num)).length
+  
+  // 计算奖金
+  const prize = calculateReward(bet.numbers.length, hitCount)
+  
+  // 更新投注状态和结果
+  bet.status = prize > 0 ? 'win' : 'lose'
+  bet.prize = typeof prize === 'number' ? prize : 0
+  bet.profit = bet.prize - bet.investment
+  bet.hitCount = hitCount
+  bet.actualNumbers = winningNumbers
+  bet.playType = getPlayTypeName(bet.numbers.length)
+  
+  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+}
+
+// 检查所有投注的结果
+async function checkAllBetResults() {
+  for (const bet of storedBets.value) {
+    await checkBetResult(bet)
   }
 }
 
@@ -477,8 +548,18 @@ async function getComboStats() {
         }
       })
     } else {
+      // 显示详细的调试信息，帮助用户理解为什么没有结果
       output.value += `没有找到出现次数≥${data.debug_info.min_count}的${data.combo_size}号码组合\n`
-      output.value += `建议: 减小阈值或增加样本期数\n`
+      output.value += `\n详细分析:\n`
+      output.value += `1. 在${data.debug_info.sample_size}期数据中，共生成了${data.debug_info.original_total}个不同的${data.combo_size}号码组合\n`
+      output.value += `2. 但其中没有任何组合的出现次数达到或超过您设置的阈值${data.debug_info.min_count}\n`
+      output.value += `\n建议操作:\n`
+      output.value += `• 降低组合出现阈值（当前设置：${data.debug_info.min_count}）\n`
+      output.value += `• 增加历史数据期数（当前：${data.debug_info.sample_size}期）\n`
+      output.value += `• 考虑选择较小的组合大小（当前：${data.combo_size}号码）\n`
+      output.value += `\n统计说明:\n`
+      output.value += `${data.combo_size}号码组合的总可能数量为 C(80,${data.combo_size}) = ${Math.round(factorial(80)/(factorial(data.combo_size)*factorial(80-data.combo_size))).toLocaleString()}种\n`
+      output.value += `在${data.debug_info.sample_size}期数据中，平均每个组合的预期出现次数约为 ${(data.debug_info.sample_size * 20 / Math.round(factorial(80)/(factorial(data.combo_size)*factorial(80-data.combo_size)))).toFixed(4)}次\n`
     }
     
     // 如果是2号码组合，同时获取二数组合的详细统计
@@ -589,8 +670,10 @@ async function saveAllBets() {
   // 按时间戳降序排序，最近的记录显示在最前面
   storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
   
-  // 保存到localStorage
-  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  // 自动检查所有新投注的结果
+  for (const bet of betsToSave) {
+    await checkBetResult(bet)
+  }
   
   // 发送到后端保存到文件
   try {
@@ -655,7 +738,8 @@ async function saveBet() {
   // 按时间戳降序排序，最近的记录显示在最前面
   storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
   
-  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  // 自动检查新投注的结果
+  await checkBetResult(bet)
   
   // 发送到后端保存到文件
   try {
@@ -686,116 +770,7 @@ function clearBet(id) {
   localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
 }
 
-// 重置投注状态和盈亏函数
-function resetBet(id) {
-  const bet = storedBets.value.find(bet => bet.id === id)
-  if (bet) {
-    // 恢复到初始状态
-    bet.status = 'pending'
-    bet.prize = 0
-    bet.profit = 0
-    delete bet.hitCount
-    delete bet.actualNumbers
-    // 保留playType，因为它是根据号码数量确定的，不会改变
-    
-    localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
-  }
-}
 
-// 标记投注结果函数 - 自动根据玩法类型计算奖金
-function markBetResult(id, actualNumbersStr, desiredStatus = null) {
-  const bet = storedBets.value.find(bet => bet.id === id)
-  if (bet) {
-    let actualNumbers = []
-    let hitCount = 0
-    let isWin = false
-    
-    // 检查实际号码参数
-    if (actualNumbersStr && typeof actualNumbersStr === 'string' && actualNumbersStr.trim() !== '') {
-      actualNumbers = actualNumbersStr.split(' ').filter(n => n).map(Number)
-      if (actualNumbers.length > 0) {
-        hitCount = bet.numbers.filter(num => actualNumbers.includes(num)).length
-      }
-    }
-    
-    // 确定玩法类型
-    const playType = getPlayTypeName(bet.numbers.length)
-    
-    // 处理不同情况
-    if (desiredStatus === 'win') {
-      // 直接标记为中奖，命中所有号码
-      hitCount = bet.numbers.length
-      isWin = true
-    } else if (desiredStatus === 'lose') {
-      // 直接标记为未中奖，命中0个号码
-      hitCount = 0
-      isWin = false
-    } else if (actualNumbers.length > 0) {
-      // 有实际号码，根据命中数量判断
-      // 根据不同玩法的规则判断是否中奖
-      const numberCount = bet.numbers.length
-      if (numberCount === 1) {
-        // 选一：中1个号码中奖
-        isWin = hitCount === 1
-      } else if (numberCount === 2) {
-        // 选二：中2个号码中奖
-        isWin = hitCount === 2
-      } else if (numberCount === 3) {
-        // 选三：中2个或3个号码中奖
-        isWin = hitCount >= 2
-      } else if (numberCount === 4) {
-        // 选四：中2个或更多号码中奖
-        isWin = hitCount >= 2
-      } else if (numberCount === 5) {
-        // 选五：中3个或更多号码中奖
-        isWin = hitCount >= 3
-      } else if (numberCount === 6) {
-        // 选六：中3个或更多号码中奖
-        isWin = hitCount >= 3
-      } else if (numberCount === 7) {
-        // 选七：中4个或更多号码中奖，或全部不同
-        isWin = hitCount >= 4 || hitCount === 0
-      } else if (numberCount === 8) {
-        // 选八：中4个或更多号码中奖，或全部不同
-        isWin = hitCount >= 4 || hitCount === 0
-      } else if (numberCount === 9) {
-        // 选九：中4个或更多号码中奖，或全部不同
-        isWin = hitCount >= 4 || hitCount === 0
-      } else if (numberCount === 10) {
-        // 选十：中5个或更多号码中奖，或全部不同
-        isWin = hitCount >= 5 || hitCount === 0
-      } else {
-        // 默认情况
-        isWin = false
-      }
-    } else {
-      // 默认情况，假设未中奖
-      hitCount = 0
-      isWin = false
-    }
-    
-    // 计算奖金
-    const prize = calculateReward(bet.numbers.length, hitCount)
-    
-    // 更新投注信息
-    bet.status = isWin ? 'win' : 'lose'
-    bet.prize = typeof prize === 'number' ? prize : 0 // 浮动奖金按0计算利润
-    bet.profit = bet.prize - bet.investment
-    bet.hitCount = hitCount
-    bet.actualNumbers = actualNumbers
-    bet.playType = playType
-    
-    localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
-    
-    return {
-      hitCount,
-      prize,
-      isWin,
-      playType
-    }
-  }
-  return null
-}
 
 // 计算推荐购买期数函数
 function calculateRecommendedDays(interval_info) {
@@ -873,7 +848,7 @@ async function compareLogs() {
   output.value += '正在进行日志比对分析...\n'
   
   // 解析实际中奖号码
-  const actualNumbersArray = actualNumbers.value
+  const actualNumbersArray = globalActualNumbers.value
     .split(' ') // 按空格分割
     .filter(num => num.trim() !== '') // 过滤空字符串
     .map(num => parseInt(num.trim())) // 转换为整数
@@ -991,7 +966,7 @@ async function compareLogs() {
       <div class="input-group">
         <label for="actualNumbers">实际中奖号码(空格分隔):</label>
         <div class="input-with-button">
-          <input type="text" id="actualNumbers" v-model="actualNumbers" placeholder="例如: 10 20 30 40 50 60 70 80" />
+          <input type="text" id="actualNumbers" v-model="globalActualNumbers" placeholder="例如: 10 20 30 40 50 60 70 80" />
           <button @click="fetchLatestWinningNumbers" class="get-latest-btn">获取最新</button>
         </div>
       </div>
@@ -1079,26 +1054,61 @@ async function compareLogs() {
     <div v-if="comboStats" class="combo-stats-section">
       <h2>{{ comboStats.combo_size }}号码组合统计结果</h2>
       <div class="stats-summary">
-      <div class="stat-item">
-        <span class="stat-label">样本期数:</span>
-        <span class="stat-value">{{ comboStats.total_periods }}</span>
+        <div class="stat-item">
+          <span class="stat-label">样本期数:</span>
+          <span class="stat-value">{{ comboStats.total_periods }}</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">总组合数:</span>
+          <span class="stat-value">{{ comboStats.total_combos }}</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">展示数量:</span>
+          <span class="stat-value">{{ comboStats.top_combos.length }}</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">排序依据:</span>
+          <span class="stat-value" style="color: #f57c00; font-weight: bold;">
+            {{ sortBy.value === 'adjusted_probability' ? '综合概率' : 
+               sortBy.value === 'base_probability' ? '基础概率' : '近期概率指数' }}
+          </span>
+        </div>
+        <div class="stat-item debug-info">
+          <span class="stat-label">原始组合:</span>
+          <span class="stat-value">{{ comboStats.debug_info.original_total }}</span>
+        </div>
+        <div class="stat-item debug-info">
+          <span class="stat-label">使用阈值:</span>
+          <span class="stat-value" :class="{ 'threshold-high': comboStats.debug_info.min_count > comboStats.debug_info.original_total * 0.1 }">
+            {{ comboStats.debug_info.min_count }}
+          </span>
+        </div>
       </div>
-      <div class="stat-item">
-        <span class="stat-label">总组合数:</span>
-        <span class="stat-value">{{ comboStats.total_combos }}</span>
+      
+      <!-- 调试信息和建议 -->
+      <div v-if="comboStats.debug_info.filtered_total === 0" class="debug-warning">
+        <div class="warning-header">
+          <span class="warning-icon">⚠️</span>
+          <h3>无结果提示</h3>
+        </div>
+        <div class="warning-content">
+          <p>在 {{ comboStats.debug_info.sample_size }} 期数据中，没有找到出现次数 ≥ {{ comboStats.debug_info.min_count }} 的 {{ comboStats.combo_size }} 号码组合。</p>
+          <div class="suggestions">
+            <h4>建议操作:</h4>
+            <ul>
+              <li>降低组合出现阈值（当前: {{ comboStats.debug_info.min_count }}）</li>
+              <li>增加历史数据期数（当前: {{ comboStats.debug_info.sample_size }}期）</li>
+              <li>选择较小的组合大小（当前: {{ comboStats.combo_size }}号码）</li>
+            </ul>
+          </div>
+          <div class="stats-analysis">
+            <h4>统计分析:</h4>
+            <p>{{ comboStats.combo_size }}号码组合总可能数: <strong>{{ Math.round(factorial(80)/(factorial(comboStats.combo_size)*factorial(80-comboStats.combo_size))).toLocaleString() }}</strong>种</p>
+            <p>平均每个组合预期出现次数: <strong>{{ (comboStats.debug_info.sample_size * 20 / Math.round(factorial(80)/(factorial(comboStats.combo_size)*factorial(80-comboStats.combo_size)))).toFixed(4) }}</strong>次</p>
+            <p>实际生成组合数: <strong>{{ comboStats.debug_info.original_total }}</strong>种</p>
+          </div>
+        </div>
       </div>
-      <div class="stat-item">
-        <span class="stat-label">展示数量:</span>
-        <span class="stat-value">{{ comboStats.top_combos.length }}</span>
-      </div>
-      <div class="stat-item">
-        <span class="stat-label">排序依据:</span>
-        <span class="stat-value" style="color: #f57c00; font-weight: bold;">
-          {{ sortBy.value === 'adjusted_probability' ? '综合概率' : 
-             sortBy.value === 'base_probability' ? '基础概率' : '近期概率指数' }}
-        </span>
-      </div>
-    </div>
       
       <div class="combo-cards">
         <div v-for="(stat, index) in comboStats.top_combos" :key="index" class="combo-card">
@@ -1287,17 +1297,25 @@ async function compareLogs() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="bet in storedBets" :key="bet.id" :class="{ 'bet-win': bet.status === 'win', 'bet-lose': bet.status === 'lose' }">
+            <tr v-for="bet in currentBets" :key="bet.id" :class="{ 'bet-win': bet.status === 'win', 'bet-lose': bet.status === 'lose' }">
               <td>{{ bet.date }}</td>
               <td>{{ bet.playType || getPlayTypeName(bet.numbers.length) }}</td>
               <td class="bet-numbers">
-                <span v-for="num in bet.numbers" :key="num" class="small-number">{{ num }}</span>
+                <span 
+                  v-for="num in bet.numbers" 
+                  :key="num" 
+                  class="small-number"
+                  :title="bet.actualNumbers ? `中奖号码: ${bet.actualNumbers.join(' ')}` : ''"
+                >
+                  {{ num }}
+                </span>
               </td>
               <td>{{ bet.investment }}元</td>
-              <td>{{ bet.prize }}元</td>
-              <td :class="{ 'profit-positive': bet.profit > 0, 'profit-negative': bet.profit < 0 }">
+              <td>{{ bet.status === 'pending' ? '-' : `${bet.prize}元` }}</td>
+              <td v-if="bet.status !== 'pending'" :class="{ 'profit-positive': bet.profit > 0, 'profit-negative': bet.profit < 0 }">
                 {{ bet.profit > 0 ? '+' : '' }}{{ bet.profit }}元
               </td>
+              <td v-else>-</td>
               <td>
                 <span class="status-badge" :class="bet.status">{{ 
                   bet.status === 'pending' ? '未开奖' : 
@@ -1305,29 +1323,65 @@ async function compareLogs() {
                 }}</span>
               </td>
               <td class="bet-actions">
-                <div v-if="bet.status === 'pending'" class="result-buttons">
-                  <input 
-                    type="text" 
-                    v-model="actualNumbers" 
-                    placeholder="输入实际中奖号码" 
-                    class="actual-numbers-input"
-                  />
-                  <button @click="markBetResult(bet.id, actualNumbers)" class="win-btn">计算结果</button>
-                  <button @click="markBetResult(bet.id, '', 'win')" class="win-btn">直接标记中奖</button>
-                  <button @click="markBetResult(bet.id, '', 'lose')" class="lose-btn">直接标记未中</button>
-                </div>
-                <div v-else class="reset-section">
-                  <button @click="resetBet(bet.id)" class="reset-btn">重置状态</button>
-                </div>
                 <button @click="clearBet(bet.id)" class="clear-btn">删除</button>
               </td>
             </tr>
           </tbody>
         </table>
         
-        <!-- 操作按钮 -->
+
+        
+        <!-- 手动检查按钮 -->
         <div class="bets-actions">
-          <button @click="recalculateAllBets" class="recalculate-btn">重新计算所有投注奖金</button>
+          <button @click="checkAllBetResults" class="check-btn">手动检查所有投注结果</button>
+        </div>
+        
+        <!-- 分页组件 -->
+        <div v-if="totalPages > 1" class="pagination">
+          <button 
+            class="page-btn" 
+            @click="currentPage = 1" 
+            :disabled="currentPage === 1"
+          >
+            首页
+          </button>
+          <button 
+            class="page-btn" 
+            @click="currentPage--" 
+            :disabled="currentPage === 1"
+          >
+            上一页
+          </button>
+          
+          <span class="page-info">
+            第 {{ currentPage }} / {{ totalPages }} 页
+          </span>
+          
+          <button 
+            class="page-btn" 
+            @click="currentPage++" 
+            :disabled="currentPage === totalPages"
+          >
+            下一页
+          </button>
+          <button 
+            class="page-btn" 
+            @click="currentPage = totalPages" 
+            :disabled="currentPage === totalPages"
+          >
+            末页
+          </button>
+          
+          <div class="page-size-selector">
+            <span>每页显示:</span>
+            <select v-model="betsPageSize" class="page-size-input">
+              <option value="5">5条</option>
+              <option value="10">10条</option>
+              <option value="20">20条</option>
+              <option value="50">50条</option>
+              <option value="100">100条</option>
+            </select>
+          </div>
         </div>
         
         <!-- 盈亏统计 -->
@@ -1431,6 +1485,88 @@ h1 {
 
 .get-latest-btn:hover {
   background-color: #35495e;
+}
+
+.debug-info {
+  background-color: rgba(255, 235, 59, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.threshold-high {
+  color: #d32f2f;
+  font-weight: bold;
+}
+
+.debug-warning {
+  background-color: #fff3cd;
+  border: 1px solid #ffeeba;
+  border-radius: 8px;
+  padding: 15px;
+  margin: 15px 0;
+}
+
+.warning-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: #856404;
+}
+
+.warning-header h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.warning-icon {
+  font-size: 20px;
+}
+
+.warning-content p {
+  margin: 10px 0;
+  color: #856404;
+}
+
+.suggestions {
+  background-color: rgba(255, 255, 255, 0.5);
+  padding: 10px;
+  border-radius: 4px;
+  margin: 10px 0;
+}
+
+.suggestions h4 {
+  margin: 0 0 8px 0;
+  color: #856404;
+  font-size: 16px;
+}
+
+.suggestions ul {
+  margin: 0;
+  padding-left: 20px;
+  color: #856404;
+}
+
+.suggestions li {
+  margin: 5px 0;
+}
+
+.stats-analysis {
+  background-color: rgba(255, 255, 255, 0.5);
+  padding: 10px;
+  border-radius: 4px;
+  margin: 10px 0;
+}
+
+.stats-analysis h4 {
+  margin: 0 0 8px 0;
+  color: #856404;
+  font-size: 16px;
+}
+
+.stats-analysis p {
+  margin: 5px 0;
+  color: #856404;
 }
 
 .input-group small {
@@ -2124,8 +2260,8 @@ pre {
   justify-content: center;
 }
 
-.recalculate-btn {
-  background-color: #007bff;
+.check-btn {
+  background-color: #28a745;
   color: white;
   padding: 10px 20px;
   border: none;
@@ -2133,10 +2269,11 @@ pre {
   cursor: pointer;
   font-size: 14px;
   transition: background-color 0.3s;
+  margin: 10px 0;
 }
 
-.recalculate-btn:hover {
-  background-color: #0056b3;
+.check-btn:hover {
+  background-color: #218838;
 }
 
 .clear-btn:hover {
@@ -2160,6 +2297,64 @@ pre {
 
 .reset-btn:hover {
   background-color: #e0a800;
+}
+
+/* 分页组件样式 */
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 20px 0;
+  padding: 10px;
+  background-color: #f5f5f5;
+  border-radius: 4px;
+}
+
+.page-btn {
+  background-color: #1890ff;
+  color: white;
+  border: 1px solid #1890ff;
+  padding: 8px 16px;
+  margin: 0 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s;
+}
+
+.page-btn:hover:not(:disabled) {
+  background-color: #40a9ff;
+  border-color: #40a9ff;
+}
+
+.page-btn:disabled {
+  background-color: #f0f0f0;
+  color: #d9d9d9;
+  border-color: #d9d9d9;
+  cursor: not-allowed;
+}
+
+.page-info {
+  margin: 0 15px;
+  font-size: 14px;
+  color: #666;
+}
+
+.page-size-selector {
+  display: flex;
+  align-items: center;
+  margin-left: 20px;
+  font-size: 14px;
+  color: #666;
+}
+
+.page-size-input {
+  margin-left: 5px;
+  padding: 5px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  font-size: 14px;
+  width: 80px;
 }
 
 /* 盈亏统计样式 */

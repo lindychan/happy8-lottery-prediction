@@ -815,5 +815,52 @@ def get_latest_winning_numbers():
             'message': str(e)
         })
 
+@app.route('/api/winning_numbers_by_date', methods=['GET'])
+def get_winning_numbers_by_date():
+    """
+    根据日期获取Happy8中奖号码
+    """
+    try:
+        # 获取日期参数
+        date = request.args.get('date')
+        if not date:
+            return jsonify({
+                'success': False,
+                'message': '缺少日期参数'
+            })
+        
+        # 获取足够的数据进行搜索
+        # 获取最近100期数据，应该包含目标日期的数据
+        listData = getData('100')
+        if not listData or len(listData) == 0:
+            return jsonify({
+                'success': False,
+                'message': '无法获取历史数据'
+            })
+        
+        # 遍历数据，找到匹配日期的中奖号码
+        for data in listData:
+            open_time = data['openTime']
+            # 提取日期部分（YYYY-MM-DD）
+            open_date = open_time.split()[0]
+            if open_date == date:
+                return jsonify({
+                    'success': True,
+                    'winning_numbers': data['frontWinningNum'],
+                    'issue': data['issue'],
+                    'open_time': open_time
+                })
+        
+        # 未找到匹配日期的数据
+        return jsonify({
+            'success': False,
+            'message': f'未找到{date}的中奖数据'
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        })
+
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
