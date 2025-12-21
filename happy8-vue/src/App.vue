@@ -670,6 +670,9 @@ async function saveAllBets() {
   // 按时间戳降序排序，最近的记录显示在最前面
   storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
   
+  // 保存到本地存储
+  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  
   // 自动检查所有新投注的结果
   for (const bet of betsToSave) {
     await checkBetResult(bet)
@@ -738,6 +741,9 @@ async function saveBet() {
   // 按时间戳降序排序，最近的记录显示在最前面
   storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
   
+  // 保存到本地存储
+  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  
   // 自动检查新投注的结果
   await checkBetResult(bet)
   
@@ -770,6 +776,88 @@ function clearBet(id) {
   localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
 }
 
+// 计算连续投注天数
+function calculateConsecutiveDays(bet) {
+  // 提取投注的号码，排序后转为字符串，用于比较
+  const betNumbers = bet.numbers.sort().join(',')
+  
+  // 过滤出所有相同号码的投注记录
+  const sameNumberBets = storedBets.value.filter(b => 
+    b.numbers.sort().join(',') === betNumbers
+  )
+  
+  // 按日期降序排序
+  sameNumberBets.sort((a, b) => new Date(b.date) - new Date(a.date))
+  
+  if (sameNumberBets.length === 0) return 0
+  
+  // 计算连续天数
+  let consecutiveDays = 1
+  let currentDate = new Date(sameNumberBets[0].date)
+  
+  for (let i = 1; i < sameNumberBets.length; i++) {
+    const prevDate = new Date(sameNumberBets[i].date)
+    const diffTime = Math.abs(currentDate - prevDate)
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
+    
+    if (diffDays === 1) {
+      consecutiveDays++
+      currentDate = prevDate
+    } else {
+      break
+    }
+  }
+  
+  return consecutiveDays
+}
+
+// 继续投注功能
+async function continueBet(originalBet) {
+  // 创建新的投注记录，使用相同的号码，新的ID和日期
+  const newBet = {
+    id: Date.now(),
+    numbers: [...originalBet.numbers],
+    date: today.value,
+    timestamp: new Date().toISOString(),
+    status: 'pending', // 新投注为未开奖状态
+    investment: 2, // 每注2元
+    prize: 0,
+    profit: 0
+  }
+  
+  // 添加到存储列表
+  storedBets.value.push(newBet)
+  
+  // 按时间戳降序排序，最近的记录显示在最前面
+  storedBets.value.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+  
+  // 保存到本地存储
+  localStorage.setItem('happy8_bets', JSON.stringify(storedBets.value))
+  
+  // 自动检查新投注的结果
+  await checkBetResult(newBet)
+  
+  // 发送到后端保存到文件
+  try {
+    const response = await fetch('http://localhost:5000/api/save_bets', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ bets: [newBet] })
+    })
+    const data = await response.json()
+    if (data.success) {
+      output.value += `继续投注成功: ${newBet.numbers.join(' ')}\n`
+    } else {
+      output.value += `后端保存失败: ${data.message}\n`
+    }
+  } catch (error) {
+    output.value += `保存到后端失败: ${error.message}\n`
+  }
+  
+  output.value += `已继续投注: ${newBet.numbers.join(' ')}\n`
+}
 
 
 // 计算推荐购买期数函数
@@ -1073,20 +1161,20 @@ async function compareLogs() {
                sortBy.value === 'base_probability' ? '基础概率' : '近期概率指数' }}
           </span>
         </div>
-        <div class="stat-item debug-info">
+        <div v-if="comboStats.debug_info" class="stat-item debug-info">
           <span class="stat-label">原始组合:</span>
           <span class="stat-value">{{ comboStats.debug_info.original_total }}</span>
         </div>
-        <div class="stat-item debug-info">
+        <div v-if="comboStats.debug_info" class="stat-item debug-info">
           <span class="stat-label">使用阈值:</span>
-          <span class="stat-value" :class="{ 'threshold-high': comboStats.debug_info.min_count > comboStats.debug_info.original_total * 0.1 }">
+          <span class="stat-value" :class="{ 'threshold-high': comboStats.debug_info && comboStats.debug_info.min_count > comboStats.debug_info.original_total * 0.1 }">
             {{ comboStats.debug_info.min_count }}
           </span>
         </div>
       </div>
       
       <!-- 调试信息和建议 -->
-      <div v-if="comboStats.debug_info.filtered_total === 0" class="debug-warning">
+      <div v-if="comboStats && comboStats.debug_info.filtered_total === 0" class="debug-warning">
         <div class="warning-header">
           <span class="warning-icon">⚠️</span>
           <h3>无结果提示</h3>
@@ -1323,6 +1411,7 @@ async function compareLogs() {
                 }}</span>
               </td>
               <td class="bet-actions">
+                <button v-if="bet.status === 'lose'" @click="continueBet(bet)" class="continue-btn" title="继续投注">继续</button>
                 <button @click="clearBet(bet.id)" class="clear-btn">删除</button>
               </td>
             </tr>
@@ -1638,6 +1727,7 @@ button:disabled {
 }
 
 /* 投注命中显示样式 */
+.user-bets-section,
 .hit-display-section {
   margin-top: 20px;
   padding: 15px;
