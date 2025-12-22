@@ -1381,6 +1381,7 @@ async function compareLogs() {
               <th>奖金</th>
               <th>盈亏</th>
               <th>状态</th>
+              <th>连续天数</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -1410,6 +1411,7 @@ async function compareLogs() {
                   bet.status === 'win' ? '中奖' : '未中奖' 
                 }}</span>
               </td>
+              <td>{{ calculateConsecutiveDays(bet) }}</td>
               <td class="bet-actions">
                 <button v-if="bet.status === 'lose'" @click="continueBet(bet)" class="continue-btn" title="继续投注">继续</button>
                 <button @click="clearBet(bet.id)" class="clear-btn">删除</button>
@@ -2333,6 +2335,15 @@ pre {
 .clear-btn {
   background-color: #6c757d;
   color: white;
+}
+
+.continue-btn {
+  background-color: #ffc107;
+  color: #212529;
+}
+
+.continue-btn:hover {
+  background-color: #e0a800;
 }
 
 .actual-numbers-input {
