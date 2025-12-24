@@ -415,7 +415,7 @@ def api_pair_stats():
     data = request.get_json()
     page_size = data.get('pageSize', 70)
     counts = data.get('counts', 10)
-    top_n = data.get('topN', 20)
+    top_n = data.get('topN', 10)
     listData = getData(str(page_size))
     listDataCountAll = [c['frontWinningNum'] for c in listData]
     dataInt = [[int(num) for num in s.split()] for s in listDataCountAll]
@@ -606,7 +606,7 @@ def api_combo_stats():
     data = request.get_json()
     page_size = data.get('pageSize', 70)
     combo_size = data.get('comboSize', 2)  # 组合大小，2-10
-    top_n = data.get('topN',5)  # 返回前多少个组合
+    top_n = data.get('topN',10)  # 返回前多少个组合
     min_count = data.get('minCount', 1)  # 最小出现次数阈值
     sort_by = data.get('sortBy', 'recent_probability')  # 排序方式
     

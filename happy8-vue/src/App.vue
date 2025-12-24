@@ -4,7 +4,7 @@ import { ref, onMounted, watchEffect, computed } from 'vue'
 const pageSize = ref('70')
 const b = ref('10 71')
 const counts = ref('10')
-const topN = ref('20')
+const topN = ref('10')
 const comboSize = ref('2')  // 多号码组合大小，2-10
 const sortBy = ref('recent_probability')  // 排序方式
 const globalActualNumbers = ref('')  // 全局实际中奖号码，用于批量操作
