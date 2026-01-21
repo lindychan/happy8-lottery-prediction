@@ -528,12 +528,7 @@ async function getComboStats() {
     output.value += `总期数: ${data.total_periods}\n`
     output.value += `总组合数: ${data.total_combos}\n`
     output.value += `Top${topN.value} 组合按综合概率降序排列:\n`
-    // 显示调试信息
-    output.value += `\n调试信息:\n`
-    output.value += `  原始组合总数: ${data.debug_info.original_total}\n`
-    output.value += `  过滤后组合总数: ${data.debug_info.filtered_total}\n`
-    output.value += `  使用的阈值: ${data.debug_info.min_count}\n`
-    output.value += `  样本期数: ${data.debug_info.sample_size}\n\n`
+
     
     // 显示Top组合
     if (data.top_combos.length > 0) {
@@ -889,127 +884,7 @@ async function clearOutput() {
   comboStats.value = null
 }
 
-async function generateLog() {
-  loading.value = true
-  output.value += '正在生成日志记录...\n'
-  try {
-    const response = await fetch('http://localhost:5000/api/generate_log', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-    const data = await response.json()
-    if (data.success) {
-      output.value += `日志生成成功！\n`
-      output.value += `生成时间: ${new Date(data.data.generated_at).toLocaleString('zh-CN')}\n`
-      output.value += `使用数据: ${data.data.page_size}期\n`
-      output.value += `组合大小: ${data.data.combo_size}个号码\n`
-      output.value += `最小出现次数: ${data.data.min_count}\n`
-      output.value += `\n推荐组合:\n`
-      
-      // 显示三种算法的推荐结果
-      for (const [method, result] of Object.entries(data.data.results)) {
-        const methodName = method === 'combined_probability' ? '综合概率' : 
-                          method === 'base_probability' ? '基础概率' : '近期概率指数'
-        output.value += `\n${methodName} Top3:\n`
-        result.top_combos.forEach((stat, index) => {
-          const [combo, count, base_prob, adj_prob, appearances, interval_info] = stat
-          output.value += `${index + 1}. ${combo.join(' ')} 次数: ${count} 基础概率: ${(base_prob * 100).toFixed(2)}% 综合概率: ${(adj_prob * 100).toFixed(2)}%\n`
-          output.value += `   最大间隔: ${interval_info.max_interval}天 当前间隔: ${interval_info.current_interval}天 ${interval_info.is_over_max ? '(已超出)' : ''}\n`
-        })
-      }
-      
-      output.value += `\n日志文件已保存到: ${data.message.split('：')[1]}\n`
-    } else {
-      output.value += `日志生成失败: ${data.message}\n`
-    }
-  } catch (error) {
-    output.value += `错误: ${error.message}\n`
-  } finally {
-    loading.value = false
-  }
-}
 
-async function compareLogs() {
-  loading.value = true
-  output.value += '正在进行日志比对分析...\n'
-  
-  // 解析实际中奖号码
-  const actualNumbersArray = globalActualNumbers.value
-    .split(' ') // 按空格分割
-    .filter(num => num.trim() !== '') // 过滤空字符串
-    .map(num => parseInt(num.trim())) // 转换为整数
-    .filter(num => !isNaN(num) && num >= 1 && num <= 80) // 过滤无效号码
-  
-  if (actualNumbersArray.length === 0) {
-    output.value += '请输入有效的实际中奖号码\n'
-    loading.value = false
-    return
-  }
-  
-  try {
-    const response = await fetch('http://localhost:5000/api/compare_logs', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        actual_numbers: actualNumbersArray
-      })
-    })
-    const data = await response.json()
-    if (data.success) {
-      output.value += `日志比对分析完成！\n`
-      output.value += `比对日期: ${data.compare_date}\n`
-      output.value += `使用日志文件: ${data.log_file}\n`
-      output.value += `实际中奖号码: ${actualNumbersArray.join(' ')}\n`
-      output.value += `\n比对结果:\n`
-      
-      // 显示每种算法的比对结果
-      for (const [method, result] of Object.entries(data.results)) {
-        const methodName = method === 'combined_probability' ? '综合概率' : 
-                          method === 'base_probability' ? '基础概率' : '近期概率指数'
-        output.value += `\n${methodName} 比对结果:\n`
-        output.value += `  推荐组合数: ${result.recommended_count}\n`
-        output.value += `  命中组合数: ${result.hit_count}\n`
-        output.value += `  命中率: ${(result.hit_rate * 100).toFixed(2)}%\n`
-        
-        if (result.hits && result.hits.length > 0) {
-          output.value += `  命中组合:\n`
-          result.hits.forEach((hit, index) => {
-            output.value += `    ${index + 1}. ${hit.combo.join(' ')} (命中 ${hit.match_count} 个号码)\n`
-          })
-        }
-        
-        output.value += `  详细推荐:\n`
-        result.recommendations.forEach((rec, index) => {
-          const [combo, count, base_prob, adj_prob, appearances, interval_info] = rec
-          const matchCount = actualNumbersArray.filter(num => combo.includes(num)).length
-          const isHit = matchCount === combo.length
-          output.value += `    ${index + 1}. ${combo.join(' ')} ${isHit ? '(命中！)' : `(命中 ${matchCount} 个)`} 综合概率: ${(adj_prob * 100).toFixed(2)}%\n`
-        })
-      }
-      
-      // 显示算法对比总结
-      output.value += `\n算法对比总结:\n`
-      const sortedMethods = Object.entries(data.results)
-        .sort((a, b) => b[1].hit_rate - a[1].hit_rate)
-      
-      sortedMethods.forEach(([method, result], index) => {
-        const methodName = method === 'combined_probability' ? '综合概率' : 
-                          method === 'base_probability' ? '基础概率' : '近期概率指数'
-        output.value += `${index + 1}. ${methodName}: 命中率 ${(result.hit_rate * 100).toFixed(2)}% (命中 ${result.hit_count}/${result.recommended_count})\n`
-      })
-    } else {
-      output.value += `日志比对失败: ${data.message}\n`
-    }
-  } catch (error) {
-    output.value += `错误: ${error.message}\n`
-  } finally {
-    loading.value = false
-  }
-}
 </script>
 
 <template>
@@ -1069,10 +944,7 @@ async function compareLogs() {
         <h3>组合阈值说明</h3>
         <pre>{{ countsExplain }}</pre>
       </div>
-      <div class="info-box">
-        <h3>综合概率算法说明</h3>
-        <pre>{{ algorithmExplain }}</pre>
-      </div>
+
     </div>
     <div class="button-section">
       <button @click="runPredict" :disabled="loading">预测下一期</button>
@@ -1081,8 +953,7 @@ async function compareLogs() {
       <button @click="getRecommendNumbers" :disabled="loading">获取推荐号码</button>
       <button @click="getFutureProbability" :disabled="loading">未来5期预测</button>
       <button @click="fetchLatestWinningNumbers" :disabled="loading">获取最新中奖号码</button>
-      <button @click="generateLog" :disabled="loading">生成日志记录</button>
-      <button @click="compareLogs" :disabled="loading">日志比对分析</button>
+
       <button @click="clearOutput" :disabled="loading">清空</button>
     </div>
     <div class="result-section">
@@ -1161,42 +1032,10 @@ async function compareLogs() {
                sortBy.value === 'base_probability' ? '基础概率' : '近期概率指数' }}
           </span>
         </div>
-        <div v-if="comboStats.debug_info" class="stat-item debug-info">
-          <span class="stat-label">原始组合:</span>
-          <span class="stat-value">{{ comboStats.debug_info.original_total }}</span>
-        </div>
-        <div v-if="comboStats.debug_info" class="stat-item debug-info">
-          <span class="stat-label">使用阈值:</span>
-          <span class="stat-value" :class="{ 'threshold-high': comboStats.debug_info && comboStats.debug_info.min_count > comboStats.debug_info.original_total * 0.1 }">
-            {{ comboStats.debug_info.min_count }}
-          </span>
-        </div>
+
       </div>
       
-      <!-- 调试信息和建议 -->
-      <div v-if="comboStats && comboStats.debug_info.filtered_total === 0" class="debug-warning">
-        <div class="warning-header">
-          <span class="warning-icon">⚠️</span>
-          <h3>无结果提示</h3>
-        </div>
-        <div class="warning-content">
-          <p>在 {{ comboStats.debug_info.sample_size }} 期数据中，没有找到出现次数 ≥ {{ comboStats.debug_info.min_count }} 的 {{ comboStats.combo_size }} 号码组合。</p>
-          <div class="suggestions">
-            <h4>建议操作:</h4>
-            <ul>
-              <li>降低组合出现阈值（当前: {{ comboStats.debug_info.min_count }}）</li>
-              <li>增加历史数据期数（当前: {{ comboStats.debug_info.sample_size }}期）</li>
-              <li>选择较小的组合大小（当前: {{ comboStats.combo_size }}号码）</li>
-            </ul>
-          </div>
-          <div class="stats-analysis">
-            <h4>统计分析:</h4>
-            <p>{{ comboStats.combo_size }}号码组合总可能数: <strong>{{ Math.round(factorial(80)/(factorial(comboStats.combo_size)*factorial(80-comboStats.combo_size))).toLocaleString() }}</strong>种</p>
-            <p>平均每个组合预期出现次数: <strong>{{ (comboStats.debug_info.sample_size * 20 / Math.round(factorial(80)/(factorial(comboStats.combo_size)*factorial(80-comboStats.combo_size)))).toFixed(4) }}</strong>次</p>
-            <p>实际生成组合数: <strong>{{ comboStats.debug_info.original_total }}</strong>种</p>
-          </div>
-        </div>
-      </div>
+
       
       <div class="combo-cards">
         <div v-for="(stat, index) in comboStats.top_combos" :key="index" class="combo-card">
