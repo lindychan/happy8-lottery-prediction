@@ -48,5 +48,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🔧 基础的API接口
 - 🎨 初步的前端界面
 
-[1.0.0]: https://github.com/your-username/happy8-system/releases/tag/v1.0.0
-[0.1.0]: https://github.com/your-username/happy8-system/releases/tag/v0.1.0
