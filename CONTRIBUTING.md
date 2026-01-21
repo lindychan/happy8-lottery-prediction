@@ -6,7 +6,7 @@
 
 ### 报告问题
 
-如果您发现了bug或有新功能建议，请通过GitHub Issues提交：
+如果您发现了bug或有新功能建议，请通过Gitee Issues提交：
 
 1. 搜索现有Issues，确保问题尚未被报告
 2. 清晰描述问题或建议，包括复现步骤、预期行为和实际行为
@@ -16,7 +16,7 @@
 ### 提交代码
 
 1. **Fork仓库**
-   - 点击GitHub页面右上角的"Fork"按钮
+   - 点击Gitee页面右上角的"Fork"按钮
    - 克隆您的Fork到本地
 
 2. **创建分支**
@@ -36,13 +36,13 @@
    git commit -m "描述您的更改"
    ```
 
-5. **推送到GitHub**
+5. **推送到Gitee**
    ```bash
    git push origin feature/your-feature-name
    ```
 
 6. **创建Pull Request**
-   - 前往GitHub您的Fork页面
+   - 前往Gitee您的Fork页面
    - 点击"New Pull Request"按钮
    - 选择您的分支和目标分支
    - 清晰描述您的更改
@@ -97,6 +97,6 @@
 
 ## 📞 联系方式
 
-如有任何问题，请通过GitHub Issues或项目讨论区联系我们。
+如有任何问题，请通过Gitee Issues或项目讨论区联系我们。
 
 感谢您的贡献！ 🎉
