@@ -25,8 +25,8 @@
 #### 1. 克隆项目
 
 ```bash
-git clone https://github.com/your-username/happy8-system.git
-cd happy8-system
+git clone https://gitee.com/chenlin556666/happy8-lottery-prediction.git
+cd happy8-lottery-prediction
 ```
 
 #### 2. 安装后端依赖
@@ -65,7 +65,7 @@ npm run dev
 ## 📦 项目结构
 
 ```
-happy8-system/
+happy8-lottery-prediction/
 ├── happy8-backend/        # 后端服务
 │   ├── app.py             # Flask应用入口
 │   ├── requirements.txt   # Python依赖
@@ -137,7 +137,7 @@ happy8-system/
 
 如有问题或建议，欢迎通过以下方式联系：
 
-- GitHub Issues：https://github.com/your-username/happy8-system/issues
+- Gitee Issues：https://gitee.com/chenlin556666/happy8-lottery-prediction/issues
 
 ## 📝 免责声明
 
@@ -155,4 +155,5 @@ happy8-system/
 
 **Happy8彩票号码分析预测系统** - 基于数据科学的智能预测工具
 
+**作者**：小鲁班  
 **最后更新**：2026-01-21
