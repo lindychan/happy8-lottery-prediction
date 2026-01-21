@@ -22,10 +22,93 @@ const currentPage = ref(1)  // 当前页码
 const betsPageSize = ref(10)  // 每页显示的投注记录数量
 const totalPages = ref(1)  // 总页数
 
-// 用户提供的两注选十号码
-const userBets = {
+// 用户提供的两注选十号码（可配置）
+const userBets = ref({
   A: [13, 31, 32, 33, 36, 49, 66, 76, 77, 78],
   B: [3, 17, 28, 39, 45, 56, 61, 67, 73, 78]
+})
+
+// 配置面板显示状态
+const showConfigPanel = ref(false)
+
+// 配置表单数据
+const configForm = ref({
+  A: userBets.value.A.join(' '),
+  B: userBets.value.B.join(' ')
+})
+
+// 初始化：从localStorage加载配置
+onMounted(() => {
+  const savedBets = localStorage.getItem('happy8_user_bets')
+  if (savedBets) {
+    try {
+      userBets.value = JSON.parse(savedBets)
+      // 更新表单数据
+      configForm.value.A = userBets.value.A.join(' ')
+      configForm.value.B = userBets.value.B.join(' ')
+    } catch (e) {
+      console.error('加载用户配置失败:', e)
+    }
+  }
+})
+
+// 保存配置
+const saveConfig = () => {
+  try {
+    // 转换字符串为数组
+    const betsA = configForm.value.A.split(' ').filter(n => n.trim()).map(Number)
+    const betsB = configForm.value.B.split(' ').filter(n => n.trim()).map(Number)
+    
+    // 验证号码格式
+    if (betsA.length !== 10 || betsB.length !== 10) {
+      output.value += '配置失败：每注选十号码必须包含10个有效数字\n'
+      return
+    }
+    
+    // 验证号码范围
+    const isValid = [...betsA, ...betsB].every(n => n >= 1 && n <= 80)
+    if (!isValid) {
+      output.value += '配置失败：号码必须在1-80之间\n'
+      return
+    }
+    
+    // 保存配置
+    userBets.value = {
+      A: betsA.sort((a, b) => a - b),
+      B: betsB.sort((a, b) => a - b)
+    }
+    
+    // 保存到localStorage
+    localStorage.setItem('happy8_user_bets', JSON.stringify(userBets.value))
+    
+    // 关闭配置面板
+    showConfigPanel.value = false
+    output.value += '配置保存成功！\n'
+    output.value += `投注A：${userBets.value.A.join(' ')}\n`
+    output.value += `投注B：${userBets.value.B.join(' ')}\n`
+  } catch (e) {
+    output.value += `配置保存失败：${e.message}\n`
+  }
+}
+
+// 重置配置为默认值
+const resetConfig = () => {
+  const defaultBets = {
+    A: [13, 31, 32, 33, 36, 49, 66, 76, 77, 78],
+    B: [3, 17, 28, 39, 45, 56, 61, 67, 73, 78]
+  }
+  userBets.value = defaultBets
+  configForm.value.A = defaultBets.A.join(' ')
+  configForm.value.B = defaultBets.B.join(' ')
+  output.value += '已重置为默认配置\n'
+}
+
+// 打开配置面板
+const openConfig = () => {
+  // 更新表单数据
+  configForm.value.A = userBets.value.A.join(' ')
+  configForm.value.B = userBets.value.B.join(' ')
+  showConfigPanel.value = true
 }
 
 // 阶乘函数，用于计算组合数
@@ -189,13 +272,13 @@ const calculateHits = () => {
   const winningNums = globalActualNumbers.value.split(' ').filter(n => n).map(Number)
   
   // 计算A注命中 - 选十玩法
-  const hitsA = userBets.A.map(num => ({
+  const hitsA = userBets.value.A.map(num => ({
     num,
     isHit: winningNums.includes(num)
   }))
   
   // 计算B注命中 - 选十玩法
-  const hitsB = userBets.B.map(num => ({
+  const hitsB = userBets.value.B.map(num => ({
     num,
     isHit: winningNums.includes(num)
   }))
@@ -890,8 +973,11 @@ async function clearOutput() {
 <template>
   <div class="container">
     <h1>八号引擎</h1>
-    <div class="date-info">
-      <span>{{ today }}</span>
+    <div class="header-actions">
+      <button @click="openConfig" class="config-btn">配置追号</button>
+      <div class="date-info">
+        <span>{{ today }}</span>
+      </div>
     </div>
     
     <div class="input-section">
@@ -1343,6 +1429,49 @@ async function clearOutput() {
         </div>
       </div>
     </div>
+    
+    <!-- 配置面板 -->
+    <div v-if="showConfigPanel" class="config-panel-overlay">
+      <div class="config-panel">
+        <div class="config-panel-header">
+          <h2>配置追号号码</h2>
+          <button class="close-btn" @click="showConfigPanel = false">&times;</button>
+        </div>
+        <div class="config-panel-content">
+          <div class="config-form">
+            <div class="form-group">
+              <label for="betsA">投注A（选十号码，空格分隔）:</label>
+              <input 
+                type="text" 
+                id="betsA" 
+                v-model="configForm.A" 
+                placeholder="例如: 13 31 32 33 36 49 66 76 77 78"
+              />
+              <small>当前: {{ userBets.A.join(' ') }}</small>
+            </div>
+            <div class="form-group">
+              <label for="betsB">投注B（选十号码，空格分隔）:</label>
+              <input 
+                type="text" 
+                id="betsB" 
+                v-model="configForm.B" 
+                placeholder="例如: 3 17 28 39 45 56 61 67 73 78"
+              />
+              <small>当前: {{ userBets.B.join(' ') }}</small>
+            </div>
+            <div class="form-actions">
+              <button @click="saveConfig" class="save-btn">保存配置</button>
+              <button @click="resetConfig" class="reset-btn">重置默认</button>
+              <button @click="showConfigPanel = false" class="cancel-btn">取消</button>
+            </div>
+            <div class="form-info">
+              <p>💡 提示：配置会自动保存到本地，刷新页面后仍然生效</p>
+              <p>📋 规则：每注必须包含10个1-80之间的有效数字</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1442,6 +1571,198 @@ h1 {
   gap: 8px;
   margin-bottom: 10px;
   color: #856404;
+}
+
+/* 配置面板样式 */
+.header-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.config-btn {
+  padding: 8px 16px;
+  background-color: #42b883;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background-color 0.3s;
+}
+
+.config-btn:hover {
+  background-color: #35495e;
+}
+
+.config-panel-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.config-panel {
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  width: 90%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.config-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #f8f9fa;
+  border-radius: 8px 8px 0 0;
+}
+
+.config-panel-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #333;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  color: #666;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: background-color 0.3s;
+}
+
+.close-btn:hover {
+  background-color: #e0e0e0;
+}
+
+.config-panel-content {
+  padding: 20px;
+}
+
+.config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-group label {
+  font-weight: bold;
+  color: #333;
+}
+
+.form-group input {
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 16px;
+  transition: border-color 0.3s;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: #42b883;
+  box-shadow: 0 0 0 2px rgba(66, 184, 131, 0.2);
+}
+
+.form-group small {
+  color: #666;
+  font-size: 12px;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+
+.save-btn {
+  padding: 10px 20px;
+  background-color: #42b883;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  transition: background-color 0.3s;
+}
+
+.save-btn:hover {
+  background-color: #35495e;
+}
+
+.reset-btn {
+  padding: 10px 20px;
+  background-color: #ffc107;
+  color: #212529;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  transition: background-color 0.3s;
+}
+
+.reset-btn:hover {
+  background-color: #e0a800;
+}
+
+.cancel-btn {
+  padding: 10px 20px;
+  background-color: #dc3545;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  transition: background-color 0.3s;
+}
+
+.cancel-btn:hover {
+  background-color: #c82333;
+}
+
+.form-info {
+  margin-top: 16px;
+  padding: 16px;
+  background-color: #d1ecf1;
+  border-radius: 4px;
+  border-left: 4px solid #17a2b8;
+}
+
+.form-info p {
+  margin: 8px 0;
+  color: #0c5460;
+  font-size: 14px;
 }
 
 .warning-header h3 {
